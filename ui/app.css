@@ -28,6 +28,37 @@
 .skip-list { margin: 0 0 8px; padding-left: 18px; max-width: 520px; }
 .skip-list li { line-height: 1.8; }
 
+/* 多链接一键批量下载栏 */
+.batch-bar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  border-color: var(--brand-primary);
+  box-shadow: var(--shadow-sm);
+}
+.batch-bar-inner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 16px;
+}
+.batch-summary {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.batch-summary .kit-muted { font-weight: 400; font-size: 12px; }
+.source-check {
+  accent-color: var(--brand-primary);
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  cursor: pointer;
+}
+
 /* 解析结果 */
 .source-head { gap: 14px; align-items: center; }
 .source-cover {

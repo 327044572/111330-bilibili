@@ -274,10 +274,17 @@ function enqueue(app, items, opts) {
   const force = o.force === true;
   if (prefs.mode === 'video') app.requireTools(['ffmpeg']);
   const done = force || !app.settings.get('skipDownloaded') ? new Map() : downloadedMap(app, items, prefs.mode);
+  const seen = o.seenKeys instanceof Set ? o.seenKeys : new Set();
   const queued = [];
   const skipped = [];
+  const duplicates = [];
   for (const item of items) {
     const key = historyKey(item, prefs.mode);
+    if (seen.has(key)) {
+      duplicates.push({ item, title: itemTitle(item) });
+      continue;
+    }
+    seen.add(key);
     if (done.has(key)) {
       skipped.push({ item, title: itemTitle(item), path: done.get(key) });
       continue;
@@ -316,7 +323,7 @@ function enqueue(app, items, opts) {
       }
     });
   }
-  return { started: queued.length, skipped };
+  return { started: queued.length, skipped, duplicates };
 }
 
 function startDownloads(app, payload) {
@@ -329,6 +336,36 @@ function startDownloads(app, payload) {
   const maxIndex = items.reduce((max, it) => Math.max(max, it.index || it.page || 0), 0);
   prefs.numberPad = clamp(p.numberPad, 2, 6, 0) || Math.min(6, Math.max(2, String(maxIndex).length));
   return enqueue(app, items, { prefs, folder: p.folder, force: p.force === true });
+}
+
+/** 多链接一键批量下载：按各自目标文件夹分组，跨来源去重后统一入队 */
+function startBatchDownloads(app, payload) {
+  const p = payload || {};
+  const rawGroups = Array.isArray(p.groups) ? p.groups.slice(0, 100) : [];
+  const force = p.force === true;
+  const prefs = prefsFrom(app.settings.all());
+  if (prefs.mode === 'video') app.requireTools(['ffmpeg']);
+  const seenKeys = new Set();
+  let started = 0;
+  const skipped = [];
+  const duplicates = [];
+  let totalItems = 0;
+  for (const g of rawGroups) {
+    const folder = typeof (g && g.folder) === 'string' ? g.folder.slice(0, 120) : '';
+    const raw = Array.isArray(g && g.items) ? g.items.slice(0, 2000) : [];
+    const items = raw.map((x) => state.downloader.sanitizeItem(x)).filter(Boolean);
+    if (!items.length) continue;
+    totalItems += items.length;
+    const groupPrefs = Object.assign({}, prefs);
+    const maxIndex = items.reduce((max, it) => Math.max(max, it.index || it.page || 0), 0);
+    groupPrefs.numberPad = clamp(g.numberPad, 2, 6, 0) || Math.min(6, Math.max(2, String(maxIndex).length));
+    const res = enqueue(app, items, { prefs: groupPrefs, folder, force, seenKeys });
+    started += res.started;
+    for (const s of res.skipped) skipped.push(Object.assign({}, s, { folder }));
+    for (const d of (res.duplicates || [])) duplicates.push(Object.assign({}, d, { folder }));
+  }
+  if (!totalItems) throw util.userError('请先勾选要下载的内容');
+  return { started, skipped, duplicates };
 }
 
 /** 继续上次没下完的：按当时的目标文件夹 / 补零位数分批排回队列 */
@@ -496,6 +533,7 @@ module.exports = createApp({
     app.handle('parse', (p) => parse(app, p));
     app.handle('qualities', (p) => qualities(app, p));
     app.handle('download', (p) => startDownloads(app, p));
+    app.handle('download.batch', (p) => startBatchDownloads(app, p));
     app.handle('downloaded', (p) => {
       const list = Array.isArray(p && p.items) ? p.items.slice(0, 2000) : [];
       const mode = currentMode(app);

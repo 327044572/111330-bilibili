@@ -3,6 +3,7 @@
   'use strict';
 
   const { h, $, $$, clear, invoke, on, toast, modal, busy, handleError, formatDuration, formatCount } = Kit;
+  const Batch = window.BiliBatch;
 
   const QUALITY_OPTIONS = [
     [127, '8K 超高清'], [126, '杜比视界'], [125, 'HDR 真彩'], [120, '4K 超清'],
@@ -272,10 +273,74 @@
 
   // ---------------- 结果 ----------------
 
+  let cardSyncers = [];
+  let batchBarEls = null;
+
+  function ensureBatchBar() {
+    const bar = $('#batch-bar');
+    if (!bar) return null;
+    if (batchBarEls) return batchBarEls;
+    const summaryEl = h('div', { class: 'batch-summary' });
+    const onlyNewBtn = h('button', {
+      class: 'kit-btn sm ghost kit-hidden',
+      onClick: () => applyGlobalSelection((it) => !it.downloaded)
+    }, '只选未下载');
+    const countEl = h('span', { class: 'count' });
+    const batchDlBtn = h('button', {
+      class: 'kit-btn primary',
+      id: 'btn-batch-download'
+    }, '一键批量下载选中 ', countEl);
+    batchDlBtn.addEventListener('click', () => startBatchDownload(batchDlBtn));
+    const inner = h('div', { class: 'batch-bar-inner' },
+      summaryEl,
+      h('button', { class: 'kit-btn sm ghost', onClick: () => applyGlobalSelection(() => true) }, '全选'),
+      h('button', { class: 'kit-btn sm ghost', onClick: () => applyGlobalSelection(() => false) }, '全不选'),
+      h('button', { class: 'kit-btn sm ghost', onClick: () => applyGlobalSelection((it) => !it.selected) }, '反选'),
+      onlyNewBtn,
+      h('span', { class: 'kit-spacer' }),
+      batchDlBtn);
+    clear(bar);
+    bar.append(inner);
+    batchBarEls = { bar, summaryEl, onlyNewBtn, countEl, batchDlBtn };
+    return batchBarEls;
+  }
+
+  function applyGlobalSelection(predicate) {
+    Batch.applyBatchSelection(state.sources, predicate);
+    syncAllSelectionUi();
+    persistSessionSoon();
+  }
+
+  function syncBatchBar() {
+    const els = ensureBatchBar();
+    if (!els) return;
+    if (state.sources.length < 2) {
+      els.bar.classList.add('kit-hidden');
+      return;
+    }
+    els.bar.classList.remove('kit-hidden');
+    const s = Batch.summarizeSelection(state.sources);
+    clear(els.summaryEl);
+    els.summaryEl.append(
+      `已解析 ${s.sourceCount} 个链接 · 已选中 ${s.selectedCount} / ${s.totalSelectable} 项`,
+      s.selectedDownloaded ? h('span', { class: 'kit-muted' }, `（含 ${s.selectedDownloaded} 个已下载，将自动跳过）`) : null
+    );
+    els.onlyNewBtn.classList.toggle('kit-hidden', !s.anyDownloaded);
+    els.countEl.textContent = `(${s.selectedCount})`;
+    els.batchDlBtn.disabled = s.selectedCount === 0;
+  }
+
+  function syncAllSelectionUi() {
+    for (const fn of cardSyncers) fn();
+    syncBatchBar();
+  }
+
   function renderResults() {
     const box = clear($('#results'));
+    cardSyncers = [];
     $('#parse-empty').classList.toggle('kit-hidden', state.sources.length > 0);
     for (const source of state.sources) box.append(sourceCard(source));
+    syncBatchBar();
   }
 
   function metaLine(source) {
@@ -298,22 +363,37 @@
     const checks = new Map();
     const countEl = h('span', { class: 'count' });
     const dlBtn = h('button', { class: 'kit-btn primary' }, '下载选中 ', countEl);
+    const sourceCb = h('input', {
+      type: 'checkbox',
+      class: 'source-check',
+      title: '全选或取消本链接的全部条目',
+      'aria-label': '选择本链接全部'
+    });
     const selectedItems = () => source.items.filter((it) => it.selected && selectable(it));
     const updateCount = () => {
       const n = selectedItems().length;
       countEl.textContent = `(${n})`;
       dlBtn.disabled = n === 0;
+      const st = Batch.sourceSelectionState(source);
+      sourceCb.checked = st.checked;
+      sourceCb.indeterminate = st.indeterminate;
+      sourceCb.disabled = st.total === 0;
+      for (const it of source.items) {
+        const cb = checks.get(it);
+        if (cb) cb.checked = !!it.selected && selectable(it);
+      }
     };
     const setAll = (fn) => {
       for (const it of source.items) {
         if (!selectable(it)) continue;
         it.selected = !!fn(it);
-        const cb = checks.get(it);
-        if (cb) cb.checked = it.selected;
       }
       updateCount();
+      syncBatchBar();
       persistSessionSoon();
     };
+    sourceCb.addEventListener('change', () => setAll(() => sourceCb.checked));
+    cardSyncers.push(updateCount);
     dlBtn.addEventListener('click', () => startDownload(source, selectedItems(), dlBtn, false));
 
     const rows = source.items.map((it) => {
@@ -323,6 +403,7 @@
       cb.addEventListener('change', () => {
         it.selected = cb.checked;
         updateCount();
+        syncBatchBar();
         persistSessionSoon();
       });
       checks.set(it, cb);
@@ -347,6 +428,7 @@
         cb.checked = !cb.checked;
         it.selected = cb.checked;
         updateCount();
+        syncBatchBar();
         persistSessionSoon();
       });
       return tr;
@@ -386,6 +468,7 @@
       : h('div', { class: 'source-cover placeholder' }, '📺');
     const card = h('div', { class: 'kit-card source', dataset: { key: source.key } },
       h('div', { class: 'kit-card-header source-head' },
+        sourceCb,
         cover,
         h('div', { class: 'kit-grow source-meta' },
           h('div', { class: 'source-title', title: source.title },
@@ -516,11 +599,13 @@
     const folder = source.kind === 'list' ? (source.folder || source.title || '') : '';
     const r = await busy(button, () => invoke('download', { items: items.map(pickItem), folder, force: !!force }));
     if (!r) return;
+    const duplicateCount = (r.duplicates && r.duplicates.length) || 0;
+    const skippedCount = (r.skipped && r.skipped.length) || 0;
     if (r.started && anonymous() && state.settings.mode !== 'audio' && !state.anonWarned) {
       state.anonWarned = true;
-      toast(`已加入 ${r.started} 个下载任务。当前未登录，画质会降到匿名能下载的最高一档，登录后可下载更高画质`, 'warn', 6000);
-    } else if (r.started) {
-      toast(`已加入 ${r.started} 个下载任务`, 'ok');
+      toast(Batch.batchSummaryText({ started: r.started, skippedCount, duplicateCount, anonymousWarn: true }), 'warn', 6000);
+    } else if (r.started || duplicateCount) {
+      toast(Batch.batchSummaryText({ started: r.started, skippedCount, duplicateCount }), r.started ? 'ok' : 'warn');
     }
     if (r.skipped && r.skipped.length) {
       const again = await modal({
@@ -537,6 +622,45 @@
       if (again) {
         const r2 = await busy(null, () => invoke('download', { items: r.skipped.map((s) => s.item), folder, force: true }));
         if (r2 && r2.started) toast(`已加入 ${r2.started} 个下载任务`, 'ok');
+      }
+    }
+  }
+
+  async function startBatchDownload(button) {
+    const plan = Batch.buildBatchGroups(state.sources, state.settings.mode, pickItem);
+    if (!plan.groups.length) {
+      toast('请先勾选要下载的内容', 'warn');
+      return;
+    }
+    const r = await busy(button, () => invoke('download.batch', { groups: plan.groups, force: false }));
+    if (!r) return;
+    const duplicateCount = plan.duplicateCount + ((r.duplicates && r.duplicates.length) || 0);
+    const skippedCount = (r.skipped && r.skipped.length) || 0;
+    const anonWarn = r.started > 0 && anonymous() && state.settings.mode !== 'audio' && !state.anonWarned;
+    if (anonWarn) state.anonWarned = true;
+    const msg = Batch.batchSummaryText({ started: r.started, skippedCount, duplicateCount, anonymousWarn: anonWarn });
+    toast(msg, r.started > 0 && !anonWarn ? 'ok' : 'warn', anonWarn || skippedCount || duplicateCount ? 6000 : 3500);
+    if (r.skipped && r.skipped.length) {
+      const again = await modal({
+        title: `${r.skipped.length} 个已经下载过`,
+        body: h('div', null,
+          h('p', { style: { marginTop: 0 } }, '这些内容之前已经下载过，文件也还在，所以跳过了：'),
+          h('ul', { class: 'skip-list' }, r.skipped.slice(0, 8).map((s) => h('li', { class: 'kit-ellipsis', title: s.path }, s.title))),
+          r.skipped.length > 8 ? h('div', { class: 'kit-muted' }, `……另有 ${r.skipped.length - 8} 个`) : null),
+        actions: [
+          { text: '知道了', value: false },
+          { text: '仍然重新下载', kind: 'primary', value: true }
+        ]
+      });
+      if (again) {
+        const redoGroups = Batch.groupSkippedByFolder(r.skipped);
+        const r2 = await busy(null, () => invoke('download.batch', { groups: redoGroups, force: true }));
+        if (r2 && r2.started) {
+          toast(Batch.batchSummaryText({
+            started: r2.started,
+            duplicateCount: (r2.duplicates && r2.duplicates.length) || 0
+          }), 'ok');
+        }
       }
     }
   }
