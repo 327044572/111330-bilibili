@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>B站下载</title>
+<link rel="stylesheet" href="../kit/ui/kit.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="kit">
+<header class="kit-header">
+  <div class="kit-brand">
+    <img src="../icon.png" alt="">
+    <div>
+      <h1 data-kit-text="title">B站下载</h1>
+      <p><span data-kit-text="version"></span> · 视频 / 番剧 / 收藏夹 / 合集</p>
+    </div>
+  </div>
+  <nav class="kit-tabs">
+    <button class="kit-tab active" data-view="parse">解析下载</button>
+    <button class="kit-tab" data-view="jobs">任务 <span class="kit-count kit-hidden" id="job-count"></span></button>
+    <button class="kit-tab" data-view="history">历史</button>
+    <button class="kit-tab" data-view="settings">设置</button>
+  </nav>
+  <div class="kit-header-actions">
+    <span class="kit-badge" id="whoami" title="">登录状态读取中…</span>
+    <button class="kit-btn sm ghost" data-kit="open-dir">打开下载目录</button>
+  </div>
+</header>
+
+<main class="kit-main">
+  <div class="kit-banner warn kit-hidden" id="login-banner">
+    <div class="kit-grow">
+      <strong id="login-title">未登录：只能下载较低画质</strong>
+      <div id="login-text" class="login-text"></div>
+    </div>
+    <div class="kit-row nowrap">
+      <button class="kit-btn sm primary" id="login-open">在插件里登录 B站</button>
+      <button class="kit-btn sm ghost" id="login-close">关闭</button>
+    </div>
+  </div>
+
+  <section class="kit-view active" id="view-parse">
+    <div class="kit-stack">
+      <div class="kit-card">
+        <div class="kit-card-body kit-hero">
+          <textarea id="input" class="kit-textarea" rows="3" spellcheck="false"
+            placeholder="粘贴 B站链接、BV 号或分享文案，可以一次粘贴多条（每行一个）。&#10;支持：视频（含多P）、番剧 / 电影（ep、ss、md）、UP主空间、收藏夹、合集与视频列表、稍后再看、b23.tv 短链接"></textarea>
+          <div class="kit-row">
+            <button class="kit-btn primary" id="btn-parse">解析</button>
+            <button class="kit-btn" id="btn-paste">粘贴剪贴板</button>
+            <button class="kit-btn ghost" id="btn-clear">清空结果</button>
+            <span class="kit-spacer"></span>
+            <span class="kit-muted" id="parse-status"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="kit-banner info kit-hidden" id="clip-banner">
+        <span class="kit-grow" id="clip-text"></span>
+        <button class="kit-btn sm primary" id="clip-parse">解析</button>
+        <button class="kit-btn sm ghost" id="clip-ignore">忽略</button>
+      </div>
+
+      <div class="kit-card">
+        <div class="kit-card-body">
+          <div class="options">
+            <label class="opt">模式
+              <select class="kit-select" data-setting="mode">
+                <option value="video">视频</option>
+                <option value="audio">仅音频</option>
+              </select>
+            </label>
+            <label class="opt" title="首选上限：当前登录态没有权限的画质会自动降到可用的最高一档">画质
+              <select class="kit-select" data-setting="quality" id="opt-quality"></select>
+            </label>
+            <label class="kit-check" title="勾选后优先走云视听电视端那份没烧水印的流，画质一般只到 720P；取消就用网页端，画质最高但画面里有 UP主昵称和 bilibili 标志"><input type="checkbox" data-setting="noWatermark"> 无水印（约 720P）</label>
+            <label class="opt" title="同一画质有多种编码时优先选择的编码">编码
+              <select class="kit-select" data-setting="codec">
+                <option value="avc">AVC（兼容最好）</option>
+                <option value="hevc">HEVC（体积更小）</option>
+                <option value="av1">AV1（最省空间）</option>
+              </select>
+            </label>
+            <label class="opt">音质
+              <select class="kit-select" data-setting="audioQuality" id="opt-audio"></select>
+            </label>
+            <span class="opt-sep"></span>
+            <label class="kit-check"><input type="checkbox" data-setting="saveCover"> 封面</label>
+            <label class="kit-check"><input type="checkbox" data-setting="saveDanmaku"> 弹幕</label>
+            <label class="kit-check"><input type="checkbox" data-setting="saveSubtitle"> 字幕</label>
+          </div>
+          <hr class="kit-divider">
+          <div id="account"></div>
+        </div>
+      </div>
+
+      <div class="kit-card" id="reads-card">
+        <div class="kit-card-header">
+          <h3>最近读取</h3>
+          <span class="kit-sub">UP主投稿、收藏夹、合集解析过后会记在这里；点「重新读取」就能找出这段时间的新投稿，已经下过的不会重复下载</span>
+          <span class="kit-spacer"></span>
+          <button class="kit-btn sm ghost" id="btn-reads-all">全部重新读取</button>
+        </div>
+        <div class="kit-card-body flush" id="reads"></div>
+      </div>
+
+      <div id="errors"></div>
+      <div id="results" class="kit-stack"></div>
+
+      <div class="kit-empty" id="parse-empty">
+        <div class="kit-empty-icon">📺</div>
+        <div class="kit-empty-title">粘贴链接后点「解析」</div>
+        <div class="support-list">
+          <span class="kit-chip">视频 BV / av（含多P）</span>
+          <span class="kit-chip">番剧 / 电影 ep / ss / md</span>
+          <span class="kit-chip">UP主空间</span>
+          <span class="kit-chip">收藏夹</span>
+          <span class="kit-chip">合集 / 视频列表</span>
+          <span class="kit-chip">稍后再看（需登录）</span>
+          <span class="kit-chip">b23.tv 短链接</span>
+        </div>
+        <div class="kit-muted">匿名只能下载较低画质；在上方选择保持器里已登录的 B站账号，或点「登录」在插件里登录，即可按账号权限获取更高画质。</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="kit-view" id="view-jobs">
+    <div class="kit-card">
+      <div class="kit-card-header">
+        <h3>下载任务</h3>
+        <span class="kit-sub">音视频在客户端下载中心下载，完成后自动合并；没下完的会记下来，下次打开点「继续下载」</span>
+        <span class="kit-spacer"></span>
+        <button class="kit-btn sm ghost" id="btn-clear-jobs">清除已结束</button>
+      </div>
+      <div class="kit-banner info kit-hidden" id="job-pending"></div>
+      <div class="kit-banner danger kit-hidden" id="job-failed"></div>
+      <div class="kit-card-body flush" id="jobs"></div>
+    </div>
+  </section>
+
+  <section class="kit-view" id="view-history">
+    <div class="kit-card">
+      <div class="kit-card-body flush" id="history"></div>
+    </div>
+  </section>
+
+  <section class="kit-view" id="view-settings">
+    <div class="kit-stack">
+      <div class="kit-card">
+        <div class="kit-card-header"><h3>保存位置</h3></div>
+        <div class="kit-card-body kit-stack">
+          <div class="kit-row nowrap">
+            <input class="kit-input kit-grow" readonly data-setting="downloadDir" placeholder="默认：客户端为插件分配的下载目录">
+            <button class="kit-btn" data-pick-dir="downloadDir">选择…</button>
+            <button class="kit-btn ghost" id="btn-reset-dir">恢复默认</button>
+          </div>
+          <div class="kit-muted small">当前保存到：<span data-kit-text="download-dir"></span></div>
+          <div class="kit-muted small">选定后每批都存到这个目录；中途补下没下完的集，解析列表里「已下载」的会自动跳过。</div>
+          <div class="kit-row nowrap">
+            <button class="kit-btn" id="btn-organize">整理文件名，按集数排序</button>
+            <span class="kit-muted small">把「第12话」「P2」这类序号按目录里最多的集数补成统一位数；只改名字，不动文件内容</span>
+          </div>
+          <div class="kit-row">
+            <label class="kit-check"><input type="checkbox" data-setting="listSubdir"> 列表（UP主投稿、收藏夹、合集）单独建一个文件夹</label>
+            <label class="kit-check"><input type="checkbox" data-setting="skipDownloaded"> 跳过已经下载过的内容</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="kit-card">
+        <div class="kit-card-header"><h3>文件命名</h3><span class="kit-sub">用 {变量} 引用信息，“/”分隔子文件夹，{page:2} 表示补零到两位</span></div>
+        <div class="kit-card-body kit-stack">
+          <div class="kit-form">
+            <div class="kit-field">
+              <label>视频命名（多P视频时作为文件夹名）</label>
+              <input class="kit-input tpl" data-setting="nameTemplate" id="tpl-name" spellcheck="false">
+            </div>
+            <div class="kit-field">
+              <label>分P命名</label>
+              <input class="kit-input tpl" data-setting="pageTemplate" id="tpl-page" spellcheck="false">
+            </div>
+          </div>
+          <div class="vars" id="tpl-vars"></div>
+          <dl class="kit-kv preview">
+            <dt>单P视频</dt><dd class="kit-mono" id="preview-single"></dd>
+            <dt>多P视频</dt><dd class="kit-mono" id="preview-multi"></dd>
+          </dl>
+          <div class="kit-banner warn kit-hidden" id="tpl-warn"></div>
+          <div class="kit-muted small">番剧按「剧名 / 第N话 标题」保存，序号会按这一批的集数补零（1280 集 → 第0001话），电影直接用片名。重名文件不会被覆盖，会自动加序号。</div>
+        </div>
+      </div>
+
+      <div class="kit-card">
+        <div class="kit-card-header"><h3>下载与解析</h3></div>
+        <div class="kit-card-body">
+          <div class="kit-form">
+            <div class="kit-field">
+              <label>视频封装格式</label>
+              <select class="kit-select" data-setting="container">
+                <option value="mp4">mp4（兼容最好）</option>
+                <option value="mkv">mkv</option>
+              </select>
+              <span class="kit-hint">无损音轨会自动封装为 mkv</span>
+            </div>
+            <div class="kit-field">
+              <label>同时下载数</label>
+              <input class="kit-input" type="number" min="1" max="5" data-setting="concurrency">
+              <span class="kit-hint">1–5，太多容易触发 B站限速</span>
+            </div>
+            <div class="kit-field">
+              <label>列表最多读取条数</label>
+              <input class="kit-input" type="number" min="20" max="2000" step="10" data-setting="maxListItems">
+              <span class="kit-hint">UP主投稿、收藏夹等列表一次读取的上限（会自动放慢翻页）</span>
+            </div>
+            <div class="kit-field">
+              <label>字幕格式</label>
+              <select class="kit-select" data-setting="subtitleFormat">
+                <option value="srt">srt</option>
+                <option value="lrc">lrc</option>
+                <option value="txt">txt（纯文本）</option>
+              </select>
+            </div>
+          </div>
+          <div class="kit-row" style="margin-top: 14px">
+            <label class="kit-check"><input type="checkbox" data-setting="allPages"> 列表里的多P视频下载全部分P</label>
+            <label class="kit-check"><input type="checkbox" data-setting="watchClipboard"> 切回窗口时识别剪贴板里的 B站链接</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="kit-card">
+        <div class="kit-card-header"><h3>水印</h3><span class="kit-sub">UP主昵称和版权方标志是 B站在网页端的视频流里直接烧进去的</span></div>
+        <div class="kit-card-body kit-stack">
+          <div class="kit-muted small">开关在上面「画质」旁边。<br>勾选「无水印」：优先用电视端那份没烧水印的流，代价是画质档位比网页端低（4K / 8K / 杜比视界会降到它给得起的最高档，多数是 720P）。单集视频解析出来后会自动检测一次，直接写明是无水印的什么画质。<br>取消勾选：走网页端，画质最高，但画面右下角有 UP主昵称和 bilibili 标志。电视端拿不到时也会自动改用网页端，任务里会写明原因。</div>
+        </div>
+      </div>
+
+      <div class="kit-card">
+        <div class="kit-card-header"><h3>组件</h3><span class="kit-sub">合并音视频需要 ffmpeg，从客户端的组件市场安装</span></div>
+        <div class="kit-card-body" id="tools"></div>
+      </div>
+
+      <div class="kit-card">
+        <div class="kit-card-header"><h3>说明</h3></div>
+        <div class="kit-card-body kit-muted about">
+          <p>画质与内容权限以当前登录账号为准：大会员、付费、充电专属和地区限制的内容，需要账号本身有观看权限，插件不做任何绕过。</p>
+          <p>下载的内容仅供个人学习与备份，请尊重创作者版权，不要二次传播或用于商业用途。批量读取列表时插件会自动放慢请求节奏，避免给平台造成压力。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="kit-footer">
+  <span>保存到：</span><span class="kit-ellipsis footer-dir" data-kit-text="download-dir"></span>
+  <span class="kit-spacer"></span>
+  <span>仅供个人学习与备份</span>
+</footer>
+
+<script src="../kit/ui/kit.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
