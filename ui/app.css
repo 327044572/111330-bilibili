@@ -1,4 +1,43 @@
-/* B站下载：只补充布局，颜色、字体、圆角都沿用底座变量 */
+/* B站下载：暖白极简卡片风（颜色令牌覆盖底座，布局保持兼容） */
+
+:root {
+  --bg-main: #fcfcfb;
+  --bg-card: #ffffff;
+  --bg-subtle: #f4f3ef;
+  --bg-hover: rgba(30, 30, 29, 0.05);
+  --border-color: rgba(30, 30, 29, 0.11);
+  --border-hover: rgba(30, 30, 29, 0.22);
+  --border-focus: rgba(30, 30, 29, 0.36);
+  --text-primary: #131313;
+  --text-secondary: #383835;
+  --text-muted: #7b7974;
+  --brand-primary: #131313;
+  --brand-primary-hover: #2c2c2a;
+  --brand-gradient: #131313;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgba(20, 20, 19, 0.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-main: #191919;
+    --bg-card: #1f1f1f;
+    --bg-subtle: #282826;
+    --bg-hover: rgba(255, 255, 255, 0.06);
+    --border-color: rgba(255, 255, 255, 0.11);
+    --border-hover: rgba(255, 255, 255, 0.20);
+    --text-primary: #f9f9f7;
+    --text-secondary: #c3c2b7;
+    --text-muted: #97958d;
+    --brand-primary: #f9f9f7;
+    --brand-primary-hover: #e1e0d9;
+    --brand-gradient: #f9f9f7;
+  }
+  .kit-btn.primary { color: #131313; }
+}
+.kit-header { background: var(--bg-main); box-shadow: none; }
+.kit-btn.primary { box-shadow: none; border-radius: 8px; }
+.kit-btn.primary:hover:not([disabled]) { transform: none; box-shadow: none; background: var(--brand-primary-hover); }
 
 .small { font-size: 12px; }
 

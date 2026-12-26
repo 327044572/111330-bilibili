@@ -30,6 +30,8 @@ const SETTINGS = {
   pageTemplate: 'P{page} {part}',
   saveCover: false,
   saveDanmaku: false,
+  danmakuFormat: 'xml',
+  danmakuArea: 0.75,
   saveSubtitle: false,
   subtitleFormat: 'srt',
   allPages: true,

@@ -88,6 +88,18 @@
             <span class="opt-sep"></span>
             <label class="kit-check"><input type="checkbox" data-setting="saveCover"> 封面</label>
             <label class="kit-check"><input type="checkbox" data-setting="saveDanmaku"> 弹幕</label>
+            <select class="kit-select" data-setting="danmakuFormat" title="弹幕格式（ASS 可被 PotPlayer/mpv/VLC 自动加载）" style="min-width:96px;height:28px;font-size:12px;">
+              <option value="xml">XML 原始</option>
+              <option value="ass">ASS 外挂</option>
+              <option value="both">XML + ASS</option>
+            </select>
+            <select class="kit-select" data-setting="danmakuArea" title="ASS 弹幕显示范围（防止遮挡画面和字幕）" style="min-width:92px;height:28px;font-size:12px;">
+              <option value="0.1">顶部 10%</option>
+              <option value="0.25">1/4 屏</option>
+              <option value="0.5">半屏</option>
+              <option value="0.75">3/4 屏</option>
+              <option value="1">全屏</option>
+            </select>
             <label class="kit-check"><input type="checkbox" data-setting="saveSubtitle"> 字幕</label>
           </div>
           <hr class="kit-divider">
