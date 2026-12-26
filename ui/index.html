@@ -100,6 +100,12 @@
               <option value="0.75">3/4 屏</option>
               <option value="1">全屏</option>
             </select>
+            <label class="kit-check" title="将 ASS 弹幕直接压制进视频（HDR 自动跳过保留原片）"><input type="checkbox" data-setting="burnDanmaku"> 烧录弹幕版</label>
+            <select class="kit-select" data-setting="danmakuFps" title="烧录弹幕帧率" style="min-width:78px;height:28px;font-size:12px;">
+              <option value="60">60fps</option>
+              <option value="120">120fps</option>
+            </select>
+            <label class="kit-check" title="生成弹幕版后同时保留无弹幕原视频"><input type="checkbox" data-setting="danmakuKeepOriginal"> 保留原视频</label>
             <label class="kit-check"><input type="checkbox" data-setting="saveSubtitle"> 字幕</label>
           </div>
           <hr class="kit-divider">
