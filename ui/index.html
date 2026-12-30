@@ -148,8 +148,9 @@
     <div class="kit-card">
       <div class="kit-card-header">
         <h3>下载任务</h3>
-        <span class="kit-sub">音视频在客户端下载中心下载，完成后自动合并；没下完的会记下来，下次打开点「继续下载」</span>
+        <span class="kit-sub">音视频先暂存至临时目录，成功后再落盘；旧的未完成/失败任务绝不自动启动或建空文件夹</span>
         <span class="kit-spacer"></span>
+        <button class="kit-btn sm" id="btn-cleanup-residuals" title="清空未完成/失败残留任务队列，并自动移除下载目录里的空文件夹（不会删除已下载的文件）">一键清理未完成/失败残留任务</button>
         <button class="kit-btn sm ghost" id="btn-clear-jobs">清除已结束</button>
       </div>
       <div class="kit-banner info kit-hidden" id="job-pending"></div>
@@ -179,6 +180,10 @@
           <div class="kit-row nowrap">
             <button class="kit-btn" id="btn-organize">整理文件名，按集数排序</button>
             <span class="kit-muted small">把「第12话」「P2」这类序号按目录里最多的集数补成统一位数；只改名字，不动文件内容</span>
+          </div>
+          <div class="kit-row nowrap">
+            <button class="kit-btn" id="btn-cleanup-residuals-settings">一键清理未完成/失败残留任务</button>
+            <span class="kit-muted small">清空超过或未完成的旧失败记录并删除下载目录里的空白文件夹（无需卸载重装软件，不会动已下载视频）</span>
           </div>
           <div class="kit-row">
             <label class="kit-check"><input type="checkbox" data-setting="listSubdir"> 列表（UP主投稿、收藏夹、合集）单独建一个文件夹</label>

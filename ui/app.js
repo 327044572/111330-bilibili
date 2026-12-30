@@ -836,7 +836,7 @@
     pendingTimer = setTimeout(() => refreshPending().catch(() => {}), 500);
   }
 
-  /** 任务页顶部：上次退出时还没下完的条目，一键接着下 */
+  /** 任务页顶部：上次退出时还没下完的条目（不会自动开下或建空目录），一键接着下或彻底清理 */
   async function refreshPending() {
     const box = $('#job-pending');
     if (!box) return;
@@ -847,28 +847,55 @@
       return;
     }
     const n = Number(info && info.count) || 0;
+    const hostStaleCount = Number(info && info.hostStaleCount) || 0;
     state.pendingCount = n;
     clear(box);
-    if (!n) {
+    if (!n && !hostStaleCount) {
       box.classList.add('kit-hidden');
       return;
     }
     const failed = Number(info.failed) || 0;
     box.classList.remove('kit-hidden');
+    const titleText = n
+      ? `上次还有 ${n} 个未完成任务${failed ? `（其中 ${failed} 个上次失败了）` : ''}`
+      : `检测到客户端「下载中心」仍有 ${hostStaleCount} 条旧版残留失败记录`;
+    const descParts = [];
+    if (n) {
+      descParts.push('启动软件不会自动恢复这些旧任务，也不会自动新建空文件夹（超过 7 天会自动清除）。需要接着下就点「继续下载」，不需要直接点「一键清理残留」即可，无需卸载重装。');
+    }
+    if (hostStaleCount) {
+      descParts.push(`另外，客户端左下角「下载中心」里还有 ${hostStaleCount} 条更新前遗留的失败/暂停记录——请在下载中心点一次「清除/删除」，即可彻底停止重启时重新建出旧空文件夹（无需卸载软件）。`);
+    }
+    const actions = [];
+    if (n) {
+      actions.push(h('button', { class: 'kit-btn sm primary', onClick: (e) => resumePending(e.currentTarget) }, '继续下载'));
+    }
+    actions.push(h('button', { class: 'kit-btn sm ghost', onClick: (e) => cleanupResiduals(e.currentTarget) }, '一键清理残留'));
     box.append(
       h('span', { class: 'kit-grow' },
-        h('strong', null, `上次还有 ${n} 个没下完${failed ? `（其中 ${failed} 个上次失败了）` : ''}`),
-        h('div', { class: 'login-text' },
-          '退出客户端时这些还没下完，已经记下来了。点「继续下载」接着下，之前已经下好的会自动跳过；不想接着下就点「忽略」。')),
-      h('div', { class: 'kit-row nowrap' },
-        h('button', { class: 'kit-btn sm primary', onClick: (e) => resumePending(e.currentTarget) }, '继续下载'),
-        h('button', {
-          class: 'kit-btn sm ghost',
-          onClick: (e) => busy(e.currentTarget, async () => {
-            await invoke('pending.clear');
-            await refreshPending();
-          })
-        }, '忽略')));
+        h('strong', null, titleText),
+        h('div', { class: 'login-text' }, descParts.join(' '))),
+      h('div', { class: 'kit-row nowrap' }, ...actions));
+  }
+
+  async function cleanupResiduals(button) {
+    const r = await busy(button, () => invoke('cleanup.residuals'));
+    if (!r) return;
+    state.failedJobs.clear();
+    renderJobFailed();
+    if (state.jobs && typeof state.jobs.refresh === 'function') {
+      await state.jobs.refresh().catch(() => {});
+    }
+    await refreshPending();
+    const parts = [];
+    if (r.clearedPending) parts.push(`清理 ${r.clearedPending} 条未完成队列`);
+    if (r.clearedJobs) parts.push(`清除 ${r.clearedJobs} 条已结束/失败任务`);
+    if (r.removedEmptyDirs) parts.push(`删除 ${r.removedEmptyDirs} 个空白文件夹`);
+    if (r.hostStaleCount) {
+      toast(`${parts.length ? `${parts.join('，')}；` : ''}客户端左下角「下载中心」仍有 ${r.hostStaleCount} 条旧版失败记录，请在下载中心点「清除」即可彻底停刷空目录（无需卸载软件）`, 'warn', 8000);
+      return;
+    }
+    toast(parts.length ? `已清理：${parts.join('，')}` : '当前没有残留任务或空白文件夹', 'ok', 4500);
   }
 
   async function resumePending(button) {
@@ -1047,6 +1074,10 @@
       $('#login-banner').classList.add('kit-hidden');
     });
     $('#btn-clear-jobs').addEventListener('click', () => busy(null, () => state.jobs.clearFinished()));
+    const btnCleanJobs = $('#btn-cleanup-residuals');
+    if (btnCleanJobs) btnCleanJobs.addEventListener('click', () => cleanupResiduals(btnCleanJobs));
+    const btnCleanSettings = $('#btn-cleanup-residuals-settings');
+    if (btnCleanSettings) btnCleanSettings.addEventListener('click', () => cleanupResiduals(btnCleanSettings));
     $('#btn-reset-dir').addEventListener('click', () => busy(null, () => state.settingsCtl.save({ downloadDir: '' })));
     $('#btn-organize').addEventListener('click', () => organizeFiles());
     // 全部重新读取：把所有记录过的列表按原地址重读一遍，一次找出所有新投稿

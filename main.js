@@ -15,7 +15,7 @@ const { UA } = require('./kit/main/http');
 const bili = require('./lib/bili');
 const streams = require('./lib/streams');
 const naming = require('./lib/naming');
-const { createDownloader, createDoneIndex, prefsFrom, historyKey, itemTitle, itemUrl } = require('./lib/download');
+const { createDownloader, createDoneIndex, prefsFrom, historyKey, itemTitle, itemUrl, removeEmptySubdirs } = require('./lib/download');
 const { createPending } = require('./lib/pending');
 const { createSession } = require('./lib/session');
 const { createReads } = require('./lib/reads');
@@ -401,7 +401,35 @@ function resumePending(app) {
 }
 
 /**
+ * 读取客户端下载中心里仍处于失败/暂停状态且指向本插件目录或 B站流的残留任务数（仅使用声明的 downloads:read 权限）。
+ * 用于提示用户无需卸载重装，清理下载中心旧失败记录即可彻底停止重启时重建空文件夹（反馈 #344）。
+ */
+async function countHostStaleTasks(app) {
+  try {
+    const host = app && app.ctx && app.ctx.host;
+    if (!host || !host.downloads || typeof host.downloads.list !== 'function') return 0;
+    if (typeof host.supports === 'function' && !host.supports('downloads:read')) return 0;
+    const list = await Promise.resolve(host.downloads.list());
+    if (!Array.isArray(list)) return 0;
+    const rawRoot = typeof app.downloadDir === 'function' ? String(app.downloadDir() || '') : '';
+    const root = rawRoot ? path.resolve(rawRoot) : '';
+    const rootCmp = process.platform === 'win32' ? root.toLowerCase() : root;
+    return list.filter((t) => {
+      if (!t || (t.status !== 'error' && t.status !== 'paused' && t.status !== 'interrupted')) return false;
+      const dir = t.dir ? path.resolve(String(t.dir)) : '';
+      const dirCmp = process.platform === 'win32' ? dir.toLowerCase() : dir;
+      const inRoot = !!(dirCmp && rootCmp && (dirCmp === rootCmp || dirCmp.startsWith(rootCmp + path.sep)));
+      const fromBili = /bilivideo|bilibili|hdslb/i.test(String(t.url || ''));
+      return inRoot || fromBili;
+    }).length;
+  } catch (e) {
+    return 0;
+  }
+}
+
+/**
  * 启动时清理「没下完」清单：已经下好的（历史 / done.json 里有且文件还在）去掉，只留真正没下完的。
+ * 绝不自动恢复下载、绝不向下载目录创建任何文件夹（反馈 #344）。
  */
 function prunePending(app) {
   if (!state.pending) return 0;
@@ -548,12 +576,24 @@ module.exports = createApp({
     });
     app.handle('namingPreview', (p) => namingPreview(app, p));
     app.handle('organize', () => organize(app));
-    // 上次没下完的（排队中 / 下载中退出 / 失败）：任务页提示 + 一键继续
-    app.handle('pending', () => ({ count: state.pending.count(), failed: state.pending.failedCount() }));
+    // 上次没下完的（排队中 / 下载中退出 / 失败）：任务页提示 + 一键继续 / 一键清理残留
+    app.handle('pending', async () => ({
+      count: state.pending.count(),
+      failed: state.pending.failedCount(),
+      hostStaleCount: await countHostStaleTasks(app)
+    }));
     app.handle('pending.resume', () => resumePending(app));
     app.handle('pending.clear', () => {
       state.pending.clear();
       return { count: 0 };
+    });
+    app.handle('cleanup.residuals', async () => {
+      const clearedPending = state.pending ? state.pending.clear() : 0;
+      const clearedJobs = app.jobs && typeof app.jobs.clearFinished === 'function' ? (Number(app.jobs.clearFinished()) || 0) : 0;
+      const targetDir = typeof app.downloadDir === 'function' ? String(app.downloadDir() || '') : '';
+      const removedEmptyDirs = targetDir && fs.existsSync(targetDir) ? await removeEmptySubdirs(targetDir) : 0;
+      const hostStaleCount = await countHostStaleTasks(app);
+      return { clearedPending, clearedJobs, removedEmptyDirs, hostStaleCount };
     });
     // 解析列表存盘：关窗 / 退出再打开不用重新解析
     app.handle('session.save', (p) => state.session.save(p && p.sources));
