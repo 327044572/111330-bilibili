@@ -547,7 +547,7 @@ module.exports = createApp({
       util,
       ua: UA.desktop,
       playurl: (unit, signal) => playOf(app, unit, signal),
-      fallbackPlayurl: (unit, signal) => client(app).playurl(unit, signal)
+      fallbackPlayurl: async (unit, signal) => ({ play: await client(app).playurl(unit, signal), source: 'web' })
     });
     state.pending = createPending(app, { sanitizeItem: (raw) => state.downloader.sanitizeItem(raw) });
     state.session = createSession(app, { sanitizeItem: (raw) => state.downloader.sanitizeItem(raw) });
